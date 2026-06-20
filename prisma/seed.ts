@@ -47,6 +47,7 @@ Key value props:
 
 Tone: Professional but warm. Direct, not salesy. Show you understand their specific situation.
 Write in English. Keep subject lines under 60 characters. Keep body under 150 words.
+Do NOT include a sign-off, closing, or signature (e.g. "Best regards", a name, title, or contact details) — the sender's signature is appended automatically, so adding one here duplicates the footer.
 Output JSON: { "subject": "...", "body": "..." }
 The body should be plain text (no HTML). Use \\n for line breaks.`,
       createdById: kevin.id,

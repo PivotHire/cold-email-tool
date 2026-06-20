@@ -66,8 +66,12 @@ export function assemblePrompt({
   }
 
   userLines.push(
-    'Generate a personalized cold email. Output JSON: { "subject": "...", "body": "..." }'
+    "Generate a personalized cold email. Do NOT include any sign-off, closing line, or signature " +
+      "(e.g. \"Best regards\", the sender's name, title, company, or contact details). " +
+      "The sender's signature is appended automatically after the body, so writing one here would " +
+      "duplicate the footer. End the body with the final sentence of your message."
   );
+  userLines.push('Output JSON: { "subject": "...", "body": "..." }');
 
   const user = userLines.join("\n");
 
