@@ -15,11 +15,14 @@ interface EmailForEditor {
   contact: EmailContact;
 }
 
+interface SavedEmail extends EmailForEditor {
+  status?: string;
+}
+
 interface EmailEditorModalProps {
   email: EmailForEditor;
   onClose: () => void;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  onSaved: (updated: any) => void;
+  onSaved: (updated: SavedEmail) => void;
 }
 
 export function EmailEditorModal({ email, onClose, onSaved }: EmailEditorModalProps) {

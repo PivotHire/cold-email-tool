@@ -1,0 +1,20 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pivothire
+      POSTGRES_PASSWORD: pivothire
+      POSTGRES_DB: pivothire_dev
+    ports:
+      - "54322:5432"
+    volumes:
+      - pivothire_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pivothire -d pivothire_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  pivothire_postgres_data:

@@ -1,36 +1,89 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# PivotHire Cold Email Tool
 
-## Getting Started
+Internal PivotHire cold-email workspace for managing contacts, campaigns, review, sending, and tracking.
 
-First, run the development server:
+## Local Governance Demo
+
+This local path is for the Recruiting Agent Governance PoC. It runs without OpenAI, SMTP, or any external account. The seeded data is synthetic and follows one cold-email path: candidate outreach drafted by an agent, waiting for human approval before any send action.
+
+Prerequisites:
+
+- Node.js LTS with pnpm enabled through Corepack
+- Docker Compose for local Postgres
+
+One-command setup and start:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+corepack enable
+pnpm demo:start
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+`pnpm demo:start` does the local setup in order:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. copies `.env.example` to `.env.local` when needed
+2. starts Postgres on `localhost:54322`
+3. installs dependencies with the lockfile
+4. generates Prisma Client
+5. applies migrations
+6. seeds the demo data
+7. verifies the seeded demo path
+8. starts Next.js at `http://localhost:3000`
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Run setup without starting the dev server:
 
-## Learn More
+```bash
+pnpm demo:start -- --no-dev-server
+```
 
-To learn more about Next.js, take a look at the following resources:
+Demo login:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```text
+Email: kevin.zhong@pivothire.tech
+Password: pivothire2026
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Seeded PoC path:
 
-## Deploy on Vercel
+- Campaign: `Governed candidate outreach demo`
+- Campaign id: `demo-governed-candidate-outreach`
+- UI path after login: `http://localhost:3000/campaigns/demo-governed-candidate-outreach`
+- Contacts: three synthetic candidate-outreach recipients under `example.test`
+- Email status: `GENERATED`, ready for approval review
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+The demo intentionally stops before real delivery. Do not configure SMTP for the PoC unless the task explicitly asks for live sending.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Verification
+
+Verify database, migration, and seed state:
+
+```bash
+pnpm demo:verify
+```
+
+With the dev server running, also verify the local HTTP surface:
+
+```bash
+pnpm demo:verify -- --base-url http://localhost:3000
+```
+
+Core project checks:
+
+```bash
+pnpm lint
+pnpm test
+pnpm build
+```
+
+## Useful Commands
+
+```bash
+pnpm dev          # start Next.js only
+pnpm demo:seed    # apply migrations and reseed demo data
+pnpm db:generate  # regenerate Prisma Client
+pnpm db:migrate   # apply committed migrations
+pnpm db:seed      # run Prisma seed
+```
+
+## Environment
+
+Local defaults live in `.env.example`. Secrets in that file are for local development only and must not be reused in production.

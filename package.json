@@ -5,6 +5,12 @@
   "scripts": {
     "dev": "next dev",
     "build": "prisma generate && next build",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate deploy",
+    "db:seed": "prisma db seed",
+    "demo:seed": "pnpm db:migrate && pnpm db:seed",
+    "demo:start": "bash scripts/start-demo.sh",
+    "demo:verify": "tsx scripts/verify-demo.ts",
     "postinstall": "prisma generate",
     "start": "next start",
     "lint": "eslint",

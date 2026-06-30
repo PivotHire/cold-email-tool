@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { Prisma } from "@/generated/prisma/client";
 
 const USER_SELECT = {
   id: true,
@@ -51,25 +52,30 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await request.json();
+  const body = (await request.json()) as Partial<Record<AllowedField, unknown>>;
 
   // Whitelist fields
-  const data: Partial<Record<AllowedField, string | number | null>> = {};
+  const data: Prisma.UserUpdateInput = {};
   for (const field of ALLOWED_FIELDS) {
     if (field in body) {
+      const value = body[field];
       if (field === "smtpPort") {
-        const port = body[field];
-        data[field] = port === null || port === "" ? null : Number(port);
-      } else {
-        data[field] = body[field] ?? null;
+        data.smtpPort = value === null || value === "" ? null : Number(value);
+      } else if (field === "smtpHost") {
+        data.smtpHost = typeof value === "string" && value ? value : null;
+      } else if (field === "smtpUser") {
+        data.smtpUser = typeof value === "string" && value ? value : null;
+      } else if (field === "smtpPass") {
+        data.smtpPass = typeof value === "string" && value ? value : null;
+      } else if (typeof value === "string") {
+        data[field] = value;
       }
     }
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const user = await prisma.user.update({
     where: { id: session.user.id },
-    data: data as any,
+    data,
     select: USER_SELECT,
   });
 

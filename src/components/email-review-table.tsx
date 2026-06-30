@@ -98,7 +98,7 @@ export function EmailReviewTable({ emails, onRefresh }: EmailReviewTableProps) {
     }
   }
 
-  function handleEditorSaved(updated: ReviewEmail) {
+  function handleEditorSaved() {
     setEditingEmail(null);
     onRefresh();
   }
