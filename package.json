@@ -11,6 +11,8 @@
     "demo:seed": "pnpm db:migrate && pnpm db:seed",
     "demo:start": "bash scripts/start-demo.sh",
     "demo:verify": "tsx scripts/verify-demo.ts",
+    "demo:verify:all": "pnpm demo:verify && pnpm demo:verify:negative",
+    "demo:verify:negative": "tsx scripts/verify-governance-negative-cases.ts",
     "postinstall": "prisma generate",
     "start": "next start",
     "lint": "eslint",

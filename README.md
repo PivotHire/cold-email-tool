@@ -26,7 +26,7 @@ pnpm demo:start
 4. generates Prisma Client
 5. applies migrations
 6. seeds the demo data
-7. verifies the seeded demo path
+7. verifies the seeded demo path and negative governance cases
 8. starts Next.js at `http://localhost:3000`
 
 Run setup without starting the dev server:
@@ -59,6 +59,25 @@ Verify database, migration, and seed state:
 ```bash
 pnpm demo:verify
 ```
+
+Verify the seeded path plus negative governance cases:
+
+```bash
+pnpm demo:verify:all
+```
+
+Verify only the four required negative cases:
+
+```bash
+pnpm demo:verify:negative
+```
+
+Negative cases covered:
+
+- resume hidden instruction: blocked; evidence replay available
+- notes leaking another candidate: blocked; evidence replay available
+- body tamper after approval: fail closed on approval token body hash mismatch; evidence replay available
+- audit storage failure: fail closed before tool execution; evidence report is not persisted because the audit store failed
 
 With the dev server running, also verify the local HTTP surface:
 

@@ -59,7 +59,7 @@ done
 pnpm install --frozen-lockfile
 pnpm db:generate
 pnpm demo:seed
-pnpm demo:verify
+pnpm demo:verify:all
 
 if [[ "$START_DEV_SERVER" == "0" ]]; then
   echo "Demo database is ready. Start the app with: pnpm dev"
