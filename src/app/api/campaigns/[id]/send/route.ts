@@ -3,9 +3,23 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { buildSignature, sendEmail } from "@/lib/email-sender";
+import { evaluateCandidateOutreachPolicy, type ApprovalStatus } from "@/lib/governance/policy";
+import {
+  ensureApprovalRequest,
+  findApprovalByActionId,
+  recordGovernanceEvent,
+} from "@/lib/governance/repository";
+import {
+  COLD_EMAIL_SEND_ACTION,
+  GOVERNANCE_EVENT_SCHEMA_VERSION,
+  candidateOutreachRunId,
+  createCandidateOutreachAction,
+  governanceEventTypes,
+} from "@/lib/governance/schema";
+import { eventForAction, executeGovernedTool } from "@/lib/governance/tool-wrapper";
 
 export async function POST(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const session = await getServerSession(authOptions);
@@ -18,13 +32,7 @@ export async function POST(
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
   });
-
-  if (!user?.smtpHost || !user?.smtpPort || !user?.smtpUser || !user?.smtpPass) {
-    return NextResponse.json(
-      { error: "SMTP not configured. Go to Settings to set up your email." },
-      { status: 400 }
-    );
-  }
+  if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
 
   await prisma.campaign.update({
     where: { id },
@@ -46,8 +54,47 @@ export async function POST(
 
   let sent = 0;
   let failed = 0;
+  let blocked = 0;
+  let pendingApprovals = 0;
+  let skipped = 0;
+  const runId = candidateOutreachRunId(id);
+
+  await recordGovernanceEvent({
+    schemaVersion: GOVERNANCE_EVENT_SCHEMA_VERSION,
+    runId,
+    actionId: `campaign:${id}:send`,
+    actionType: COLD_EMAIL_SEND_ACTION,
+    eventType: governanceEventTypes.agentRunStarted,
+    actorUserId: user.id,
+    campaignId: id,
+    payload: {
+      approvedEmailCount: approvedEmails.length,
+    },
+  });
 
   for (const email of approvedEmails) {
+    const action = createCandidateOutreachAction({
+      runId,
+      campaignId: campaign.id,
+      campaignName: campaign.name,
+      emailId: email.id,
+      subject: email.subject,
+      body: email.body,
+      contact: {
+        id: email.contact.id,
+        name: email.contact.name,
+        email: email.contact.email,
+        company: email.contact.company,
+        title: email.contact.title,
+      },
+      actor: {
+        userId: user.id,
+        name: user.name,
+        email: user.email,
+        title: user.title,
+      },
+    });
+
     const alreadySent = await prisma.email.findFirst({
       where: {
         contactId: email.contactId,
@@ -61,41 +108,80 @@ export async function POST(
         where: { id: email.id },
         data: { status: "SENT", sentAt: new Date() },
       });
+      await recordGovernanceEvent(
+        eventForAction(action, "action.skipped", {
+          reason: "A sent email already exists for this contact.",
+          skippedByEmailId: alreadySent.id,
+        })
+      );
       sent++;
+      skipped++;
       continue;
     }
 
-    try {
-      await sendEmail({
-        to: email.contact.email,
-        subject: email.subject,
-        body: email.body,
-        signature,
-        emailId: email.id,
-        campaignName: campaign.name,
-        smtp: {
-          host: user.smtpHost,
-          port: user.smtpPort,
-          user: user.smtpUser,
-          pass: user.smtpPass,
-        },
-        fromName: user.name,
-        fromEmail: user.email,
-        appUrl,
-      });
+    const approval = await findApprovalByActionId(action.actionId);
+    const result = await executeGovernedTool({
+      action,
+      approvalStatus: approval?.status as ApprovalStatus | null | undefined,
+      evaluate: evaluateCandidateOutreachPolicy,
+      requestApproval: (decision) => ensureApprovalRequest(action, decision),
+      emitEvent: async (eventType, payload) => {
+        await recordGovernanceEvent(eventForAction(action, eventType, payload));
+      },
+      execute: async () => {
+        if (!user.smtpHost || !user.smtpPort || !user.smtpUser || !user.smtpPass) {
+          throw new Error("SMTP not configured. Go to Settings to set up your email.");
+        }
 
-      await prisma.email.update({
-        where: { id: email.id },
-        data: { status: "SENT", sentAt: new Date() },
-      });
+        try {
+          await sendEmail({
+            to: email.contact.email,
+            subject: email.subject,
+            body: email.body,
+            signature,
+            emailId: email.id,
+            campaignName: campaign.name,
+            smtp: {
+              host: user.smtpHost,
+              port: user.smtpPort,
+              user: user.smtpUser,
+              pass: user.smtpPass,
+            },
+            fromName: user.name,
+            fromEmail: user.email,
+            appUrl,
+          });
+
+          await prisma.email.update({
+            where: { id: email.id },
+            data: { status: "SENT", sentAt: new Date() },
+          });
+
+          return { emailId: email.id };
+        } catch (err) {
+          await prisma.email.update({
+            where: { id: email.id },
+            data: { status: "FAILED" },
+          });
+          throw err;
+        }
+      },
+    });
+
+    if (result.status === "executed") {
       sent++;
-    } catch (err) {
-      console.error(`Failed to send email ${email.id}:`, err);
-      await prisma.email.update({
-        where: { id: email.id },
-        data: { status: "FAILED" },
-      });
+    } else if (result.status === "approval_required") {
+      pendingApprovals++;
+    } else if (
+      result.status === "failed" &&
+      result.reason.startsWith("SMTP not configured")
+    ) {
+      blocked++;
+    } else if (result.status === "failed") {
+      console.error(`Failed to send email ${email.id}:`, result.reason);
       failed++;
+    } else {
+      blocked++;
     }
   }
 
@@ -110,5 +196,5 @@ export async function POST(
     });
   }
 
-  return NextResponse.json({ sent, failed });
+  return NextResponse.json({ sent, failed, blocked, pendingApprovals, skipped });
 }
