@@ -9,6 +9,13 @@ import {
   type GovernanceEventInput,
 } from "./schema";
 import type { ApprovalStatus, PolicyDecision } from "./policy";
+import {
+  createApprovalBinding,
+  hashEmailBody,
+  isApprovalBindingValid,
+  maskEmail,
+  redactedCandidateLabel,
+} from "./redaction";
 
 export const approvalStatuses = ["PENDING", "APPROVED", "REJECTED", "CANCELLED"] as const;
 
@@ -46,15 +53,29 @@ export async function findApprovalByActionId(actionId: string) {
   });
 }
 
+export function approvalStatusForAction(
+  approval: Awaited<ReturnType<typeof findApprovalByActionId>>,
+  action: CandidateOutreachAction
+): ApprovalStatus | undefined {
+  if (!approval) return undefined;
+  if (!isApprovalBindingValid(approval, action)) return undefined;
+  return approval.status as ApprovalStatus;
+}
+
 export async function ensureApprovalRequest(
   action: CandidateOutreachAction,
   decision: PolicyDecision
 ) {
+  const binding = createApprovalBinding(action);
   const existing = await prisma.governanceApproval.findUnique({
     where: { actionId: action.actionId },
   });
 
-  if (existing && existing.status !== "PENDING") {
+  if (
+    existing &&
+    existing.status !== "PENDING" &&
+    isApprovalBindingValid(existing, action)
+  ) {
     return existing;
   }
 
@@ -62,10 +83,18 @@ export async function ensureApprovalRequest(
     return prisma.governanceApproval.update({
       where: { id: existing.id },
       data: {
+        token: binding.token,
+        bodyHash: binding.bodyHash,
+        policyVersion: binding.policyVersion,
+        expiresAt: binding.expiresAt,
+        status: "PENDING",
         reason: decision.reason,
         riskScore: decision.riskScore,
         riskFlags: decision.riskFlags,
         policyDecision: toJson(decision),
+        reviewedById: null,
+        reviewedAt: null,
+        decisionReason: null,
       },
     });
   }
@@ -75,6 +104,10 @@ export async function ensureApprovalRequest(
       runId: action.runId,
       actionId: action.actionId,
       actionType: action.actionType,
+      token: binding.token,
+      bodyHash: binding.bodyHash,
+      policyVersion: binding.policyVersion,
+      expiresAt: binding.expiresAt,
       status: "PENDING",
       reason: decision.reason,
       riskScore: decision.riskScore,
@@ -89,7 +122,7 @@ export async function ensureApprovalRequest(
 }
 
 export async function listApprovalQueue(status?: ApprovalStatus) {
-  return prisma.governanceApproval.findMany({
+  const approvals = await prisma.governanceApproval.findMany({
     where: status ? { status } : undefined,
     include: {
       campaign: { select: { id: true, name: true, status: true } },
@@ -100,6 +133,47 @@ export async function listApprovalQueue(status?: ApprovalStatus) {
     },
     orderBy: { createdAt: "desc" },
   });
+
+  return approvals.map((approval) => ({
+    id: approval.id,
+    runId: approval.runId,
+    actionId: approval.actionId,
+    actionType: approval.actionType,
+    status: approval.status,
+    reason: approval.reason,
+    riskScore: approval.riskScore,
+    riskFlags: approval.riskFlags,
+    policyDecision: approval.policyDecision,
+    policyVersion: approval.policyVersion,
+    bodyHash: approval.bodyHash,
+    expiresAt: approval.expiresAt,
+    createdAt: approval.createdAt,
+    updatedAt: approval.updatedAt,
+    campaign: approval.campaign,
+    candidate: {
+      id: approval.contact.id,
+      label: redactedCandidateLabel(approval.contact.id),
+      maskedEmail: maskEmail(approval.contact.email),
+    },
+    email: {
+      id: approval.email.id,
+      subject: approval.email.subject,
+      status: approval.email.status,
+      bodyHash: approval.bodyHash,
+      bodyLength: approval.email.body.length,
+      body: "[redacted]",
+    },
+    requestedBy: {
+      id: approval.requestedBy.id,
+      name: approval.requestedBy.name,
+    },
+    reviewedBy: approval.reviewedBy
+      ? {
+          id: approval.reviewedBy.id,
+          name: approval.reviewedBy.name,
+        }
+      : null,
+  }));
 }
 
 export async function decideApproval(input: {
@@ -121,6 +195,10 @@ export async function decideApproval(input: {
       throw new GovernanceRepositoryError(`Approval request is already ${approval.status}.`, 409);
     }
 
+    if (input.decision === "approve" && approval.expiresAt.getTime() <= Date.now()) {
+      throw new GovernanceRepositoryError("Approval token has expired.", 409);
+    }
+
     const status = input.decision === "approve" ? "APPROVED" : "REJECTED";
     const updated = await tx.governanceApproval.update({
       where: { id: input.approvalId },
@@ -129,13 +207,6 @@ export async function decideApproval(input: {
         reviewedById: input.reviewerUserId,
         reviewedAt: new Date(),
         decisionReason: input.reason ?? null,
-      },
-      include: {
-        campaign: { select: { id: true, name: true } },
-        contact: { select: { id: true, name: true, email: true, company: true } },
-        email: { select: { id: true, subject: true, status: true } },
-        requestedBy: { select: { id: true, name: true, email: true } },
-        reviewedBy: { select: { id: true, name: true, email: true } },
       },
     });
 
@@ -155,6 +226,9 @@ export async function decideApproval(input: {
         payload: toJson({
           approvalId: approval.id,
           status,
+          policyVersion: approval.policyVersion,
+          bodyHash: approval.bodyHash,
+          expiresAt: approval.expiresAt.toISOString(),
           reason: input.reason ?? null,
         }),
       },
@@ -238,8 +312,11 @@ export async function createEvidenceReportForEmail(input: {
           reason: approval.reason,
           riskScore: approval.riskScore,
           riskFlags: approval.riskFlags,
-          requestedBy: formatPerson(approval.requestedBy),
-          reviewedBy: approval.reviewedBy ? formatPerson(approval.reviewedBy) : null,
+          policyVersion: approval.policyVersion,
+          bodyHash: approval.bodyHash,
+          expiresAt: approval.expiresAt,
+          requestedBy: approval.requestedBy.name,
+          reviewedBy: approval.reviewedBy?.name ?? null,
           reviewedAt: approval.reviewedAt,
           decisionReason: approval.decisionReason,
         }
@@ -280,6 +357,8 @@ export async function createEvidenceReportForEmail(input: {
         reportId: saved.id,
         title: saved.title,
         format: saved.format,
+        bodyHash: approval?.bodyHash ?? hashEmailBody(email.body),
+        policyVersion: approval?.policyVersion ?? null,
       }),
     },
   });
@@ -316,10 +395,6 @@ export async function listEvidenceReports(input: {
     orderBy: { createdAt: "desc" },
     take: input.take ?? 50,
   });
-}
-
-function formatPerson(person: { name: string; email: string }) {
-  return `${person.name} <${person.email}>`;
 }
 
 function toJson(value: unknown): Prisma.InputJsonValue {

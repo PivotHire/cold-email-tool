@@ -186,6 +186,10 @@ model GovernanceApproval {
   runId           String
   actionId        String                     @unique
   actionType      String
+  token           String                     @unique
+  bodyHash        String
+  policyVersion   String
+  expiresAt       DateTime
   status          GovernanceApprovalStatus   @default(PENDING)
   reason          String
   riskScore       Int                        @default(0)
@@ -208,6 +212,8 @@ model GovernanceApproval {
   updatedAt       DateTime                   @updatedAt
 
   @@unique([emailId, actionType])
+  @@index([bodyHash])
+  @@index([expiresAt])
   @@index([runId, createdAt])
   @@index([status, createdAt])
   @@index([campaignId, status])

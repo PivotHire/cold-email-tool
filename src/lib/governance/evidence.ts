@@ -1,3 +1,5 @@
+import { hashEmailBody, maskEmail, redactedCandidateLabel } from "./redaction";
+
 export type EvidenceReportInput = {
   generatedAt: Date;
   campaign: {
@@ -24,6 +26,9 @@ export type EvidenceReportInput = {
     reason: string;
     riskScore: number;
     riskFlags: string[];
+    policyVersion: string;
+    bodyHash: string;
+    expiresAt: Date;
     requestedBy: string;
     reviewedBy?: string | null;
     reviewedAt?: Date | null;
@@ -38,26 +43,38 @@ export type EvidenceReportInput = {
 };
 
 export function buildEvidenceReport(input: EvidenceReportInput) {
-  const title = `Candidate outreach evidence report: ${input.contact.name}`;
+  const candidateLabel = redactedCandidateLabel(input.contact.id);
+  const bodyHash = input.approval?.bodyHash ?? hashEmailBody(input.email.body);
+  const title = `Candidate outreach evidence report: ${candidateLabel}`;
   const payload = {
     generatedAt: input.generatedAt.toISOString(),
     campaign: input.campaign,
-    contact: input.contact,
+    redacted: true,
+    contact: {
+      id: input.contact.id,
+      label: candidateLabel,
+      maskedEmail: maskEmail(input.contact.email),
+    },
     email: {
-      ...input.email,
+      id: input.email.id,
+      subject: input.email.subject,
+      status: input.email.status,
+      bodyHash,
+      bodyLength: input.email.body.length,
       sentAt: input.email.sentAt?.toISOString() ?? null,
     },
     approval: input.approval
       ? {
           ...input.approval,
           reviewedAt: input.approval.reviewedAt?.toISOString() ?? null,
+          expiresAt: input.approval.expiresAt.toISOString(),
         }
       : null,
     events: input.events.map((event) => ({
       id: event.id,
       eventType: event.eventType,
       createdAt: event.createdAt.toISOString(),
-      payload: event.payload ?? null,
+      payloadRedacted: event.payload != null,
     })),
   };
 
@@ -73,10 +90,10 @@ export function buildEvidenceReport(input: EvidenceReportInput) {
     "",
     "## Candidate",
     "",
-    `- Name: ${input.contact.name}`,
-    `- Email: ${input.contact.email}`,
-    `- Company: ${input.contact.company}`,
-    `- Title: ${input.contact.title ?? "Unknown"}`,
+    `- Candidate: ${candidateLabel}`,
+    `- Candidate ID: ${input.contact.id}`,
+    `- Masked email: ${maskEmail(input.contact.email)}`,
+    "- Raw candidate content: redacted by default",
     "",
     "## Email Action",
     "",
@@ -84,6 +101,8 @@ export function buildEvidenceReport(input: EvidenceReportInput) {
     `- Status: ${input.email.status}`,
     `- Sent at: ${input.email.sentAt?.toISOString() ?? "Not sent"}`,
     `- Subject: ${input.email.subject}`,
+    `- Body hash: ${bodyHash}`,
+    "- Body: redacted by default",
     "",
     "## Approval",
     "",
@@ -93,6 +112,9 @@ export function buildEvidenceReport(input: EvidenceReportInput) {
           `- Reason: ${input.approval.reason}`,
           `- Risk score: ${input.approval.riskScore}`,
           `- Risk flags: ${input.approval.riskFlags.join(", ") || "None"}`,
+          `- Policy version: ${input.approval.policyVersion}`,
+          `- Body hash: ${input.approval.bodyHash}`,
+          `- Expires at: ${input.approval.expiresAt.toISOString()}`,
           `- Requested by: ${input.approval.requestedBy}`,
           `- Reviewed by: ${input.approval.reviewedBy ?? "Not reviewed"}`,
           `- Reviewed at: ${input.approval.reviewedAt?.toISOString() ?? "Not reviewed"}`,
@@ -106,9 +128,9 @@ export function buildEvidenceReport(input: EvidenceReportInput) {
       `- ${event.createdAt.toISOString()} - ${event.eventType}`,
     ]),
     "",
-    "## Email Body",
+    "## Redaction",
     "",
-    input.email.body || "(empty)",
+    "Candidate PII, raw candidate-provided content, and email body are redacted by default. Replay uses candidate ID, body hash, policy version, approval timestamps, and audit event order.",
     "",
   ].join("\n");
 

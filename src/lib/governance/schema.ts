@@ -1,6 +1,7 @@
 export const GOVERNANCE_EVENT_SCHEMA_VERSION = "pivothire.governance.event.v1" as const;
 export const COLD_EMAIL_SEND_ACTION = "cold_email.send" as const;
 export const COLD_EMAIL_TOOL_NAME = "send_candidate_email" as const;
+export const COLD_EMAIL_POLICY_VERSION = "cold-email-candidate-outreach-v1" as const;
 
 export const governanceEventTypes = {
   agentRunStarted: "agent.run.started",
@@ -9,6 +10,7 @@ export const governanceEventTypes = {
   approvalRequired: "approval.required",
   approvalGranted: "approval.granted",
   approvalRejected: "approval.rejected",
+  actionExecutionAuthorized: "action.execution_authorized",
   actionExecuted: "action.executed",
   actionBlocked: "action.blocked",
   actionSkipped: "action.skipped",

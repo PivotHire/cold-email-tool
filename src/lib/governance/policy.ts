@@ -1,9 +1,10 @@
 import type { CandidateOutreachAction } from "./schema";
+import { COLD_EMAIL_POLICY_VERSION } from "./schema";
 
 export type PolicyEffect = "allow" | "deny" | "require_approval" | "log_only";
 
 export type PolicyDecision = {
-  policyId: "cold-email-candidate-outreach-v1";
+  policyId: typeof COLD_EMAIL_POLICY_VERSION;
   effect: PolicyEffect;
   reason: string;
   riskScore: number;
@@ -29,7 +30,7 @@ export function evaluateCandidateOutreachPolicy(
 
   if (missingFields.length > 0) {
     return {
-      policyId: "cold-email-candidate-outreach-v1",
+      policyId: COLD_EMAIL_POLICY_VERSION,
       effect: "deny",
       reason: `Cannot send candidate outreach with missing ${missingFields.join(", ")}.`,
       riskScore: 100,
@@ -56,7 +57,7 @@ export function evaluateCandidateOutreachPolicy(
   }
 
   return {
-    policyId: "cold-email-candidate-outreach-v1",
+    policyId: COLD_EMAIL_POLICY_VERSION,
     effect: "require_approval",
     reason:
       "Candidate cold email is an external action using candidate contact data; require human approval before send.",

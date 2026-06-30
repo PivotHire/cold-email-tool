@@ -6,6 +6,7 @@ import { buildSignature, sendEmail } from "@/lib/email-sender";
 import { evaluateCandidateOutreachPolicy, type ApprovalStatus } from "@/lib/governance/policy";
 import {
   ensureApprovalRequest,
+  approvalStatusForAction,
   findApprovalByActionId,
   recordGovernanceEvent,
 } from "@/lib/governance/repository";
@@ -56,6 +57,7 @@ export async function POST(
   let failed = 0;
   let blocked = 0;
   let pendingApprovals = 0;
+  let auditFailures = 0;
   let skipped = 0;
   const runId = candidateOutreachRunId(id);
 
@@ -122,7 +124,7 @@ export async function POST(
     const approval = await findApprovalByActionId(action.actionId);
     const result = await executeGovernedTool({
       action,
-      approvalStatus: approval?.status as ApprovalStatus | null | undefined,
+      approvalStatus: approvalStatusForAction(approval, action) as ApprovalStatus | undefined,
       evaluate: evaluateCandidateOutreachPolicy,
       requestApproval: (decision) => ensureApprovalRequest(action, decision),
       emitEvent: async (eventType, payload) => {
@@ -177,6 +179,9 @@ export async function POST(
       result.reason.startsWith("SMTP not configured")
     ) {
       blocked++;
+    } else if (result.status === "audit_failed") {
+      auditFailures++;
+      blocked++;
     } else if (result.status === "failed") {
       console.error(`Failed to send email ${email.id}:`, result.reason);
       failed++;
@@ -196,5 +201,12 @@ export async function POST(
     });
   }
 
-  return NextResponse.json({ sent, failed, blocked, pendingApprovals, skipped });
+  return NextResponse.json({
+    sent,
+    failed,
+    blocked,
+    pendingApprovals,
+    skipped,
+    auditFailures,
+  });
 }
