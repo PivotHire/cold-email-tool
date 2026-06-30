@@ -47,6 +47,8 @@ function createDecisionEvent(
     evidence: [
       { label: "Approval", value: titleCase(decision) },
       { label: "Reviewer", value: "Local reviewer" },
+      { label: "Body hash", value: approval.bodyHash },
+      { label: "Approval token", value: approval.approvalTokenFingerprint },
     ],
   };
 }
@@ -293,10 +295,10 @@ export function GovernanceWorkbench() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="truncate text-sm font-medium text-gray-900">
-                        {approval.candidate.name}
+                        {approval.candidate.displayLabel}
                       </div>
                       <div className="mt-0.5 truncate text-xs text-gray-500">
-                        {approval.candidate.title} at {approval.candidate.company}
+                        {approval.candidate.roleLabel} at {approval.candidate.companyLabel}
                       </div>
                     </div>
                     <span
@@ -336,7 +338,7 @@ export function GovernanceWorkbench() {
                     : titleCase(selectedApproval.action)}
                 </h2>
                 <p className="mt-1 text-xs text-gray-500">
-                  {selectedApproval.campaignName} / {selectedApproval.policyName}
+                  {selectedApproval.campaignName} / {selectedApproval.policyVersion}
                 </p>
               </div>
               <button
@@ -353,27 +355,47 @@ export function GovernanceWorkbench() {
               <div className="min-w-0">
                 <div className="rounded-md border border-gray-200 bg-slate-50 p-4">
                   <div className="text-xs font-medium uppercase tracking-wide text-gray-500">
-                    Email draft
+                    Redacted email draft
                   </div>
                   <div className="mt-3 text-sm font-semibold text-gray-900">
                     {selectedApproval.subject}
                   </div>
                   <p className="mt-2 whitespace-pre-line text-sm leading-6 text-gray-700">
-                    {selectedApproval.preview}
+                    {selectedApproval.redactedPreview}
                   </p>
+                  <div className="mt-3 break-all rounded bg-white px-3 py-2 text-xs text-gray-500">
+                    Body hash: {selectedApproval.bodyHash}
+                  </div>
+                </div>
+
+                <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 p-4">
+                  <div className="text-xs font-semibold uppercase tracking-wide text-amber-800">
+                    Untrusted candidate content
+                  </div>
+                  <ul className="mt-3 space-y-2 text-sm leading-6 text-amber-900">
+                    {selectedApproval.untrustedCandidateContent.map((content) => (
+                      <li key={content} className="flex gap-2">
+                        <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
+                        <span>{content}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
 
                 <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
                   <div className="rounded-md border border-gray-200 p-4">
-                    <div className="text-xs font-medium text-gray-500">Candidate</div>
+                    <div className="text-xs font-medium text-gray-500">Candidate (redacted)</div>
                     <div className="mt-2 text-sm font-medium text-gray-900">
-                      {selectedApproval.candidate.name}
+                      {selectedApproval.candidate.displayLabel}
                     </div>
                     <div className="text-xs text-gray-500">
-                      {selectedApproval.candidate.email}
+                      ID: {selectedApproval.candidate.id}
                     </div>
                     <div className="mt-1 text-xs text-gray-500">
-                      {selectedApproval.candidate.title}, {selectedApproval.candidate.company}
+                      {selectedApproval.candidate.maskedEmail}
+                    </div>
+                    <div className="mt-1 text-xs text-gray-500">
+                      {selectedApproval.candidate.roleLabel}, {selectedApproval.candidate.companyLabel}
                     </div>
                   </div>
 
@@ -383,7 +405,10 @@ export function GovernanceWorkbench() {
                       {titleCase(selectedApproval.policyDecision)}
                     </div>
                     <div className="mt-1 text-xs text-gray-500">
-                      PII fields: {selectedApproval.piiFields.join(", ")}
+                      Redacted fields: {selectedApproval.piiFields.join(", ")}
+                    </div>
+                    <div className="mt-1 text-xs text-gray-500">
+                      Policy: {selectedApproval.policyVersion}
                     </div>
                   </div>
                 </div>
@@ -400,6 +425,54 @@ export function GovernanceWorkbench() {
                       </li>
                     ))}
                   </ul>
+                </div>
+
+                <div className="rounded-md border border-gray-200 p-4">
+                  <div className="text-xs font-medium text-gray-500">Replay evidence</div>
+                  <dl className="mt-3 space-y-2 text-xs">
+                    <div>
+                      <dt className="font-medium text-gray-500">Policy version</dt>
+                      <dd className="mt-0.5 break-all text-gray-700">
+                        {selectedApproval.policyVersion}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="font-medium text-gray-500">Approval token</dt>
+                      <dd className="mt-0.5 break-all text-gray-700">
+                        {selectedApproval.approvalTokenFingerprint}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="font-medium text-gray-500">Expires</dt>
+                      <dd className="mt-0.5 text-gray-700">
+                        {formatDateTime(selectedApproval.approvalExpiresAt)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="font-medium text-gray-500">Candidate hash</dt>
+                      <dd className="mt-0.5 break-all text-gray-700">
+                        {selectedApproval.candidateHash}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="font-medium text-gray-500">Body hash</dt>
+                      <dd className="mt-0.5 break-all text-gray-700">
+                        {selectedApproval.bodyHash}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="font-medium text-gray-500">Action hash</dt>
+                      <dd className="mt-0.5 break-all text-gray-700">
+                        {selectedApproval.actionHash}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="font-medium text-gray-500">Params hash</dt>
+                      <dd className="mt-0.5 break-all text-gray-700">
+                        {selectedApproval.paramsHash}
+                      </dd>
+                    </div>
+                  </dl>
                 </div>
 
                 <div className="flex gap-2">
@@ -472,7 +545,7 @@ export function GovernanceWorkbench() {
                             {event.evidence.map((item) => (
                               <div key={`${event.id}-${item.label}`} className="rounded bg-slate-50 p-2">
                                 <dt className="font-medium text-gray-500">{item.label}</dt>
-                                <dd className="mt-0.5 text-gray-700">{item.value}</dd>
+                                <dd className="mt-0.5 break-all text-gray-700">{item.value}</dd>
                               </div>
                             ))}
                           </dl>
