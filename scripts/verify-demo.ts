@@ -6,6 +6,7 @@ config({ path: ".env.local" });
 config();
 
 const DEMO_CAMPAIGN_ID = "demo-governed-candidate-outreach";
+const DEMO_GOVERNANCE_RUN_ID = "demo-governance-run-candidate-outreach";
 const DEMO_USER_EMAIL = "kevin.zhong@pivothire.tech";
 const DEMO_CONTACT_EMAILS = [
   "ada.rivera@example.test",
@@ -59,7 +60,8 @@ async function main() {
   const prisma = new PrismaClient({ adapter });
 
   try {
-    const [user, contacts, campaign] = await Promise.all([
+    const [user, contacts, campaign, governanceApproval, governanceEvents] =
+      await Promise.all([
       prisma.user.findUnique({ where: { email: DEMO_USER_EMAIL } }),
       prisma.contact.findMany({
         where: { email: { in: DEMO_CONTACT_EMAILS } },
@@ -73,6 +75,13 @@ async function main() {
             orderBy: { createdAt: "asc" },
           },
         },
+      }),
+      prisma.governanceApproval.findFirst({
+        where: { runId: DEMO_GOVERNANCE_RUN_ID, status: "PENDING" },
+      }),
+      prisma.governanceEvent.findMany({
+        where: { runId: DEMO_GOVERNANCE_RUN_ID },
+        orderBy: { createdAt: "asc" },
       }),
     ]);
 
@@ -95,6 +104,14 @@ async function main() {
       !incompleteEmail,
       `Demo email ${incompleteEmail?.id ?? "unknown"} is not ready for approval`
     );
+    assert(
+      governanceApproval,
+      `Missing pending governance approval for ${DEMO_GOVERNANCE_RUN_ID}`
+    );
+    assert(
+      governanceEvents.length >= 3,
+      `Expected at least 3 governance replay events, found ${governanceEvents.length}`
+    );
 
     if (options.baseUrl) {
       await verifyHttp(options.baseUrl);
@@ -107,6 +124,8 @@ async function main() {
         `campaign=${DEMO_CAMPAIGN_ID}`,
         `contacts=${contacts.length}`,
         `emails=${campaign.emails.length}`,
+        `governanceApproval=${governanceApproval.id}`,
+        `governanceEvents=${governanceEvents.length}`,
         options.baseUrl ? `http=${options.baseUrl}` : "http=skipped",
       ].join(" ")
     );

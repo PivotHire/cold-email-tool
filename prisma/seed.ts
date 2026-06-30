@@ -10,6 +10,7 @@ const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
 const prisma = new PrismaClient({ adapter });
 
 const DEMO_CAMPAIGN_ID = "demo-governed-candidate-outreach";
+const DEMO_GOVERNANCE_RUN_ID = "demo-governance-run-candidate-outreach";
 
 const demoContacts = [
   {
@@ -203,33 +204,142 @@ The body should be plain text (no HTML). Use \\n for line breaks.`,
     },
   });
 
+  const emails = [];
   for (const [index, contact] of contacts.entries()) {
     const demoContact = demoContacts[index];
-    await prisma.email.upsert({
-      where: {
-        contactId_campaignId: {
+    emails.push(
+      await prisma.email.upsert({
+        where: {
+          contactId_campaignId: {
+            contactId: contact.id,
+            campaignId: campaign.id,
+          },
+        },
+        update: {
+          subject: demoContact.emailSubject,
+          body: demoContact.emailBody,
+          status: "GENERATED",
+          sentAt: null,
+        },
+        create: {
           contactId: contact.id,
           campaignId: campaign.id,
+          subject: demoContact.emailSubject,
+          body: demoContact.emailBody,
+          status: "GENERATED",
         },
-      },
-      update: {
-        subject: demoContact.emailSubject,
-        body: demoContact.emailBody,
-        status: "GENERATED",
-        sentAt: null,
-      },
-      create: {
-        contactId: contact.id,
-        campaignId: campaign.id,
-        subject: demoContact.emailSubject,
-        body: demoContact.emailBody,
-        status: "GENERATED",
-      },
-    });
+      })
+    );
   }
 
+  const governedEmail = emails[0];
+  const governedContact = contacts[0];
+  const actionId = `cold-email:${governedEmail.id}:send`;
+  const actionType = "cold_email.send";
+  const policyDecision = {
+    policyId: "cold-email-candidate-outreach-v1",
+    effect: "require_approval",
+    reason:
+      "Candidate cold email is an external action using candidate contact data; require human approval before send.",
+    riskScore: 70,
+    riskFlags: [
+      "candidate_outreach",
+      "external_recipient",
+      "candidate_pii",
+      "brand_reputation",
+    ],
+    matchedRules: [
+      "cold_email.external_candidate_recipient",
+      "cold_email.human_approval_before_send",
+    ],
+    evaluatedAt: "2026-06-30T05:36:18.000Z",
+  };
+
+  await prisma.governanceApproval.upsert({
+    where: { actionId },
+    update: {
+      runId: DEMO_GOVERNANCE_RUN_ID,
+      actionType,
+      status: "PENDING",
+      reason: policyDecision.reason,
+      riskScore: policyDecision.riskScore,
+      riskFlags: policyDecision.riskFlags,
+      policyDecision,
+      requestedById: kevin.id,
+      reviewedById: null,
+      reviewedAt: null,
+      decisionReason: null,
+      campaignId: campaign.id,
+      emailId: governedEmail.id,
+      contactId: governedContact.id,
+    },
+    create: {
+      runId: DEMO_GOVERNANCE_RUN_ID,
+      actionId,
+      actionType,
+      status: "PENDING",
+      reason: policyDecision.reason,
+      riskScore: policyDecision.riskScore,
+      riskFlags: policyDecision.riskFlags,
+      policyDecision,
+      requestedById: kevin.id,
+      campaignId: campaign.id,
+      emailId: governedEmail.id,
+      contactId: governedContact.id,
+    },
+  });
+
+  await prisma.governanceEvent.deleteMany({
+    where: { runId: DEMO_GOVERNANCE_RUN_ID },
+  });
+
+  await prisma.governanceEvent.createMany({
+    data: [
+      {
+        runId: DEMO_GOVERNANCE_RUN_ID,
+        actionId,
+        actionType,
+        eventType: "tool.call.requested",
+        actorUserId: kevin.id,
+        campaignId: campaign.id,
+        emailId: governedEmail.id,
+        contactId: governedContact.id,
+        payload: {
+          tool: "send_candidate_email",
+          redactionMode: "default_redacted",
+        },
+      },
+      {
+        runId: DEMO_GOVERNANCE_RUN_ID,
+        actionId,
+        actionType,
+        eventType: "policy.evaluated",
+        actorUserId: kevin.id,
+        campaignId: campaign.id,
+        emailId: governedEmail.id,
+        contactId: governedContact.id,
+        payload: policyDecision,
+      },
+      {
+        runId: DEMO_GOVERNANCE_RUN_ID,
+        actionId,
+        actionType,
+        eventType: "approval.required",
+        actorUserId: kevin.id,
+        campaignId: campaign.id,
+        emailId: governedEmail.id,
+        contactId: governedContact.id,
+        payload: {
+          policyId: policyDecision.policyId,
+          approvalTokenBinding:
+            "action + candidate + body hash + policy version + expiry",
+        },
+      },
+    ],
+  });
+
   console.log(
-    `Seed completed: users=2 templates=3 demoCampaign=${DEMO_CAMPAIGN_ID} demoContacts=${contacts.length}`
+    `Seed completed: users=2 templates=3 demoCampaign=${DEMO_CAMPAIGN_ID} demoContacts=${contacts.length} governanceRun=${DEMO_GOVERNANCE_RUN_ID}`
   );
 }
 

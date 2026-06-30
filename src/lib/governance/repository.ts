@@ -93,7 +93,16 @@ export async function listApprovalQueue(status?: ApprovalStatus) {
     where: status ? { status } : undefined,
     include: {
       campaign: { select: { id: true, name: true, status: true } },
-      contact: { select: { id: true, name: true, email: true, company: true, title: true } },
+      contact: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          company: true,
+          title: true,
+          segment: true,
+        },
+      },
       email: { select: { id: true, subject: true, body: true, status: true } },
       requestedBy: { select: { id: true, name: true, email: true } },
       reviewedBy: { select: { id: true, name: true, email: true } },
