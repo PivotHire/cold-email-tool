@@ -8,21 +8,25 @@ datasource db {
 }
 
 model User {
-  id         String     @id @default(cuid())
-  email      String     @unique
-  password   String
-  name       String
-  title      String
-  smtpHost   String?
-  smtpPort   Int?
-  smtpUser   String?
-  smtpPass   String?
-  signature  String     @default("Best regards,\n\n{name}\n{title}, PivotHire\n{email}")
-  contacts   Contact[]
-  campaigns  Campaign[]
-  templates  Template[]
-  createdAt  DateTime   @default(now())
-  updatedAt  DateTime   @updatedAt
+  id                           String                     @id @default(cuid())
+  email                        String                     @unique
+  password                     String
+  name                         String
+  title                        String
+  smtpHost                     String?
+  smtpPort                     Int?
+  smtpUser                     String?
+  smtpPass                     String?
+  signature                    String                     @default("Best regards,\n\n{name}\n{title}, PivotHire\n{email}")
+  contacts                     Contact[]
+  campaigns                    Campaign[]
+  templates                    Template[]
+  governanceEvents             GovernanceEvent[]
+  requestedGovernanceApprovals GovernanceApproval[]       @relation("GovernanceApprovalRequestedBy")
+  reviewedGovernanceApprovals  GovernanceApproval[]       @relation("GovernanceApprovalReviewedBy")
+  governanceEvidenceReports    GovernanceEvidenceReport[]
+  createdAt                    DateTime                   @default(now())
+  updatedAt                    DateTime                   @updatedAt
 }
 
 enum Segment {
@@ -31,21 +35,24 @@ enum Segment {
 }
 
 model Contact {
-  id          String   @id @default(cuid())
-  email       String   @unique
-  name        String
-  company     String
-  title       String?
-  industry    String?
-  segment     Segment  @default(STARTUP)
-  source      String   @default("manual")
-  companyInfo Json?
-  tags        String[]
-  owner       User     @relation(fields: [ownerId], references: [id])
-  ownerId     String
-  emails      Email[]
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id                        String                     @id @default(cuid())
+  email                     String                     @unique
+  name                      String
+  company                   String
+  title                     String?
+  industry                  String?
+  segment                   Segment                    @default(STARTUP)
+  source                    String                     @default("manual")
+  companyInfo               Json?
+  tags                      String[]
+  owner                     User                       @relation(fields: [ownerId], references: [id])
+  ownerId                   String
+  emails                    Email[]
+  governanceEvents          GovernanceEvent[]
+  governanceApprovals       GovernanceApproval[]
+  governanceEvidenceReports GovernanceEvidenceReport[]
+  createdAt                 DateTime                   @default(now())
+  updatedAt                 DateTime                   @updatedAt
 }
 
 enum CampaignStatus {
@@ -57,17 +64,20 @@ enum CampaignStatus {
 }
 
 model Campaign {
-  id             String         @id @default(cuid())
-  name           String
-  status         CampaignStatus @default(DRAFT)
-  segment        String?
-  industry       String?
-  templatePrompt String?
-  createdBy      User           @relation(fields: [createdById], references: [id])
-  createdById    String
-  emails         Email[]
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  id                        String                     @id @default(cuid())
+  name                      String
+  status                    CampaignStatus             @default(DRAFT)
+  segment                   String?
+  industry                  String?
+  templatePrompt            String?
+  createdBy                 User                       @relation(fields: [createdById], references: [id])
+  createdById               String
+  emails                    Email[]
+  governanceEvents          GovernanceEvent[]
+  governanceApprovals       GovernanceApproval[]
+  governanceEvidenceReports GovernanceEvidenceReport[]
+  createdAt                 DateTime                   @default(now())
+  updatedAt                 DateTime                   @updatedAt
 }
 
 enum EmailStatus {
@@ -79,18 +89,21 @@ enum EmailStatus {
 }
 
 model Email {
-  id             String          @id @default(cuid())
-  subject        String          @default("")
-  body           String          @default("")
-  status         EmailStatus     @default(PENDING)
-  sentAt         DateTime?
-  contact        Contact         @relation(fields: [contactId], references: [id])
-  contactId      String
-  campaign       Campaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  campaignId     String
-  trackingEvents TrackingEvent[]
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  id                        String                     @id @default(cuid())
+  subject                   String                     @default("")
+  body                      String                     @default("")
+  status                    EmailStatus                @default(PENDING)
+  sentAt                    DateTime?
+  contact                   Contact                    @relation(fields: [contactId], references: [id])
+  contactId                 String
+  campaign                  Campaign                   @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaignId                String
+  trackingEvents            TrackingEvent[]
+  governanceEvents          GovernanceEvent[]
+  governanceApprovals       GovernanceApproval[]
+  governanceEvidenceReports GovernanceEvidenceReport[]
+  createdAt                 DateTime                   @default(now())
+  updatedAt                 DateTime                   @updatedAt
 
   @@unique([contactId, campaignId])
 }
@@ -128,4 +141,98 @@ model Template {
   createdById String
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
+}
+
+enum GovernanceApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum GovernanceEvidenceFormat {
+  MARKDOWN
+  JSON
+}
+
+model GovernanceEvent {
+  id            String    @id @default(cuid())
+  schemaVersion String    @default("pivothire.governance.event.v1")
+  runId         String
+  actionId      String
+  actionType    String
+  eventType     String
+  actorUser     User?     @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  actorUserId   String?
+  campaign      Campaign? @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaignId    String?
+  email         Email?    @relation(fields: [emailId], references: [id], onDelete: Cascade)
+  emailId       String?
+  contact       Contact?  @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  contactId     String?
+  payload       Json?
+  createdAt     DateTime  @default(now())
+
+  @@index([runId, createdAt])
+  @@index([actionId, createdAt])
+  @@index([eventType, createdAt])
+  @@index([campaignId, createdAt])
+  @@index([emailId, createdAt])
+  @@index([contactId, createdAt])
+}
+
+model GovernanceApproval {
+  id              String                     @id @default(cuid())
+  runId           String
+  actionId        String                     @unique
+  actionType      String
+  status          GovernanceApprovalStatus   @default(PENDING)
+  reason          String
+  riskScore       Int                        @default(0)
+  riskFlags       String[]
+  policyDecision  Json
+  requestedBy     User                       @relation("GovernanceApprovalRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  requestedById   String
+  reviewedBy      User?                      @relation("GovernanceApprovalReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedById    String?
+  reviewedAt      DateTime?
+  decisionReason  String?
+  campaign        Campaign                   @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaignId      String
+  email           Email                      @relation(fields: [emailId], references: [id], onDelete: Cascade)
+  emailId         String
+  contact         Contact                    @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  contactId       String
+  evidenceReports GovernanceEvidenceReport[]
+  createdAt       DateTime                   @default(now())
+  updatedAt       DateTime                   @updatedAt
+
+  @@unique([emailId, actionType])
+  @@index([runId, createdAt])
+  @@index([status, createdAt])
+  @@index([campaignId, status])
+  @@index([contactId, createdAt])
+}
+
+model GovernanceEvidenceReport {
+  id            String                   @id @default(cuid())
+  format        GovernanceEvidenceFormat @default(MARKDOWN)
+  title         String
+  content       String
+  payload       Json
+  generatedBy   User?                    @relation(fields: [generatedById], references: [id], onDelete: SetNull)
+  generatedById String?
+  approval      GovernanceApproval?      @relation(fields: [approvalId], references: [id], onDelete: SetNull)
+  approvalId    String?
+  campaign      Campaign?                @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaignId    String?
+  email         Email?                   @relation(fields: [emailId], references: [id], onDelete: Cascade)
+  emailId       String?
+  contact       Contact?                 @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  contactId     String?
+  createdAt     DateTime                 @default(now())
+
+  @@index([emailId, createdAt])
+  @@index([campaignId, createdAt])
+  @@index([approvalId, createdAt])
 }
